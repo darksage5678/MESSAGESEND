@@ -1,89 +1,97 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits } = require('discord.js');
 
-const client = new Client({
-    intents: [
-        GatewayIntentBits.Guilds,
-        GatewayIntentBits.GuildMessages,
-        GatewayIntentBits.MessageContent,
-        GatewayIntentBits.GuildMembers, // 서버 멤버 목록을 불러오기 위해 필수
-    ],
-});
+const tokens = [process.env.TOKEN1, process.env.TOKEN2];
 
-client.once('ready', () => {
-    console.log(`로그인 완료: ${client.user.tag}`);
-});
+tokens.forEach((token, index) => {
+    if (!token) return;
 
-client.on('messageCreate', async (message) => {
-    // 1. 봇의 메시지이거나 DM인 경우 무시
-    if (message.author.bot || !message.guild) return;
+    const botIndex = index + 1;
 
-    const prefix = '!';
-    if (!message.content.startsWith(prefix)) return;
+    const client = new Client({
+        intents: [
+            GatewayIntentBits.Guilds,
+            GatewayIntentBits.GuildMessages,
+            GatewayIntentBits.MessageContent,
+            GatewayIntentBits.GuildMembers, // 서버 멤버 목록을 불러오기 위해 필수
+        ],
+    });
 
-    const args = message.content.slice(prefix.length).trim().split(/ +/);
-    const command = args.shift().toLowerCase();
+    client.once('clientReady', () => {
+        console.log(`[봇 ${botIndex}] 로그인 완료: ${client.user.tag}`);
+    });
 
-    // 2. !전송 명령어 처리
-    if (command === '전송') {
-        const textToSend = args.join(' ');
-        if (!textToSend) {
-            return message.reply('전송할 내용을 입력해주세요! (예: `!전송 공지 내용`)');
-        }
+    client.on('messageCreate', async (message) => {
+        if (message.author.bot || !message.guild) return;
 
-        // ⭐ 기존의 message.delete()를 제거하여 유저가 보낸 메시지가 화면에 남도록 합니다.
-        
-        // 사용자가 보낸 메시지에 답장(reply) 형태로 대기 메시지를 띄웁니다.
-        const statusMessage = await message.reply('🚀 초고속 공지 전송을 시작합니다...');
+        const prefix = '!';
+        if (!message.content.startsWith(prefix)) return;
 
-        try {
-            // 서버의 모든 멤버 정보를 캐시에 불러옵니다.
-            await message.guild.members.fetch();
+        const args = message.content.slice(prefix.length).trim().split(/ +/);
+        const command = args.shift().toLowerCase();
 
-            // 봇을 제외한 일반 유저들만 필터링
-            const members = message.guild.members.cache.filter(member => !member.user.bot);
-            const memberArray = Array.from(members.values());
+        if (command === '전송') {
+            const textToSend = args.join(' ');
+            if (!textToSend) {
+                return message.reply('전송할 내용을 입력해주세요! (예: `!전송 공지 내용`)');
+            }
 
-            let successCount = 0;
-            let failCount = 0;
+            const statusMessage = await message.reply('🚀 초고속 공지 전송을 시작합니다...');
 
-            // 보낸 서버의 이름 (예: 심해, 황혼 등)
-            const serverName = message.guild.name;
+            try {
+                // 서버의 모든 멤버 정보를 캐시에 불러옵니다.
+                await message.guild.members.fetch();
 
-            // 초고속 전송을 위한 Promise.all 병렬 처리
-            const promises = memberArray.map(async (member) => {
+                // 봇을 제외한 일반 유저들만 필터링
+                const members = message.guild.members.cache.filter(member => !member.user.bot);
+                const memberArray = Array.from(members.values());
+
+                let successCount = 0;
+                let failCount = 0;
+                const serverName = message.guild.name;
+                const noticeMessage = `📢 **[${serverName} 공지]**\n\n${textToSend}`;
+
+                // ⭐ 1. 명령어를 보낸 본인(관리자)에게도 즉시 DM 발송 시도
                 try {
-                    await member.send(
-                        `📢 **[${serverName} 공지]**\n\n` +
-                        `${textToSend}`
-                    );
-                    return 'success';
-                } catch (err) {
-                    return 'fail';
+                    await message.author.send(noticeMessage);
+                } catch (e) {
+                    console.log('명령어 전송자에게 DM 발송 실패 (DM 차단 등)');
                 }
-            });
 
-            // 모든 전송 요청이 동시에 처리되도록 대기
-            const results = await Promise.all(promises);
+                // ⭐ 2. 초고속 병렬 처리를 위한 Promise.all 적용 (서버 유저들 전체 대상)
+                const promises = memberArray.map(async (member) => {
+                    try {
+                        await member.send(noticeMessage);
+                        return 'success';
+                    } catch (err) {
+                        return 'fail';
+                    }
+                });
 
-            // 성공/실패 카운트 집계
-            results.forEach((res) => {
-                if (res === 'success') successCount++;
-                else failCount++;
-            });
+                // 모든 전송 요청이 동시에 병렬로 처리되도록 대기
+                const results = await Promise.all(promises);
 
-            // ⭐ 스크린샷과 동일한 형식의 결과 리포트로 수정
-            await statusMessage.edit(
-                `✅ **전송이 완료되었습니다!**\n` +
-                `• **성공:** ${successCount}명\n` +
-                `• **실패:** ${failCount}명 (DM 닫힘/차단 등)[cite: 2]`
-            );
+                // 성공/실패 카운트 집계
+                results.forEach((res) => {
+                    if (res === 'success') successCount++;
+                    else failCount++;
+                });
 
-        } catch (error) {
-            console.error('전송 중 오류 발생:', error);
-            await statusMessage.edit('❌ 공지 전송 중 오류가 발생했습니다. (봇의 권한을 확인해주세요)');
+                // 최종 결과 리포트 출력
+                await statusMessage.edit(
+                    `✅ **전송이 완료되었습니다! ([봇 ${botIndex}])**\n` +
+                    `• **성공:** ${successCount}명\n` +
+                    `• **실패:** ${failCount}명 (DM 닫힘/차단 등)`
+                );
+
+            } catch (error) {
+                console.error(`[봇 ${botIndex}] 전송 중 오류 발생:`, error);
+                await statusMessage.edit('❌ 공지 전송 중 오류가 발생했습니다. (봇의 권한을 확인해주세요)');
+            }
         }
-    }
-});
+    });
 
-client.login(process.env.TOKEN);
+    client.login(token).catch(err => {
+        console.error(`[봇 ${botIndex}] 로그인 실패 (토큰을 확인해주세요):`, err.message);
+    });
+});
