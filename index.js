@@ -1,7 +1,7 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits } = require('discord.js');
 
-const tokens = [process.env.TOKEN1, process.env.TOKEN2];
+const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3];
 
 tokens.forEach((token, index) => {
     if (!token) return;
