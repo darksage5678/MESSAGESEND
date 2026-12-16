@@ -1,7 +1,7 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits, PermissionsBitField } = require('discord.js');
 
-const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4];
+const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4, process.env.TOKEN5,];
 
 // 속도와 Rate Limit 균형을 맞추기 위한 동시 전송 단위
 const BATCH_SIZE = 15;
