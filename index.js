@@ -1,7 +1,10 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits } = require('discord.js');
 
-const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4, process.env.TOKEN5];
+const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4];
+
+// 속도와 Rate Limit 균형을 맞추기 위한 동시 전송 단위 (필요하면 10~25 사이로 조절 가능)
+const BATCH_SIZE = 15;
 
 tokens.forEach((token, index) => {
     if (!token) return;
@@ -13,7 +16,7 @@ tokens.forEach((token, index) => {
             GatewayIntentBits.Guilds,
             GatewayIntentBits.GuildMessages,
             GatewayIntentBits.MessageContent,
-            GatewayIntentBits.GuildMembers, // 서버 멤버 목록을 불러오기 위해 필수
+            GatewayIntentBits.GuildMembers,
         ],
     });
 
@@ -36,13 +39,15 @@ tokens.forEach((token, index) => {
                 return message.reply('전송할 내용을 입력해주세요! (예: `!전송 공지 내용`)');
             }
 
-            const statusMessage = await message.reply('🚀 초고속 공지 전송을 시작합니다...');
+            const statusMessage = await message.reply('🚀 공지 전송을 시작합니다...');
 
             try {
-                // 서버의 모든 멤버 정보를 캐시에 불러옵니다.
-                await message.guild.members.fetch();
+                // 이미 캐시에 멤버가 있다면 바로 쓰고, 없으면 한 번만 불러옵니다.
+                if (message.guild.members.cache.size <= 1) {
+                    await message.guild.members.fetch();
+                }
 
-                // ⭐ 봇과 명령어 작성자(본인)를 제외하고 나머지 멤버만 필터링
+                // 봇과 명령어 작성자(본인) 제외
                 const members = message.guild.members.cache.filter(
                     member => !member.user.bot && member.id !== message.author.id
                 );
@@ -53,36 +58,40 @@ tokens.forEach((token, index) => {
                 const serverName = message.guild.name;
                 const noticeMessage = `📢 **[${serverName} 공지]**\n\n${textToSend}`;
 
-                // ⭐ 명령어를 보낸 본인에게는 여기서 딱 1번만 발송
+                // 명령어 작성자에게 1번 발송
                 try {
                     await message.author.send(noticeMessage);
                 } catch (e) {
                     console.log('명령어 전송자에게 DM 발송 실패 (DM 차단 등)');
                 }
 
-                // 초고속 병렬 처리 (본인을 제외한 나머지 멤버 대상)
-                const promises = memberArray.map(async (member) => {
-                    try {
-                        await member.send(noticeMessage);
-                        return 'success';
-                    } catch (err) {
-                        return 'fail';
+                // BATCH_SIZE 단위로 끊어서 빠르게 병렬 전송
+                for (let i = 0; i < memberArray.length; i += BATCH_SIZE) {
+                    const batch = memberArray.slice(i, i + BATCH_SIZE);
+
+                    const results = await Promise.all(
+                        batch.map(async (member) => {
+                            try {
+                                await member.send(noticeMessage);
+                                return 'success';
+                            } catch (err) {
+                                return 'fail';
+                            }
+                        })
+                    );
+
+                    for (const res of results) {
+                        if (res === 'success') successCount++;
+                        else failCount++;
                     }
-                });
+                }
 
-                const results = await Promise.all(promises);
-
-                results.forEach((res) => {
-                    if (res === 'success') successCount++;
-                    else failCount++;
-                });
-
+                // ([봇 1]) 표기 제거
                 await statusMessage.edit(
-                    `✅ **전송이 완료되었습니다! ([봇 ${botIndex}])**\n` +
+                    `✅ **전송이 완료되었습니다!**\n` +
                     `• **성공:** ${successCount}명\n` +
                     `• **실패:** ${failCount}명 (DM 닫힘/차단 등)`
                 );
-
             } catch (error) {
                 console.error(`[봇 ${botIndex}] 전송 중 오류 발생:`, error);
                 await statusMessage.edit('❌ 공지 전송 중 오류가 발생했습니다. (봇의 권한을 확인해주세요)');
