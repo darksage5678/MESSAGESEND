@@ -1,9 +1,9 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits } = require('discord.js');
+const { Client, GatewayIntentBits, PermissionsBitField } = require('discord.js');
 
 const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4];
 
-// 속도와 Rate Limit 균형을 맞추기 위한 동시 전송 단위 (필요하면 10~25 사이로 조절 가능)
+// 속도와 Rate Limit 균형을 맞추기 위한 동시 전송 단위
 const BATCH_SIZE = 15;
 
 tokens.forEach((token, index) => {
@@ -34,6 +34,12 @@ tokens.forEach((token, index) => {
         const command = args.shift().toLowerCase();
 
         if (command === '전송') {
+            // ⭐ 서버에서 관리자(Administrator) 권한이 없는 사람 차단
+            const member = message.member ?? await message.guild.members.fetch(message.author.id).catch(() => null);
+            if (!member || !member.permissions.has(PermissionsBitField.Flags.Administrator)) {
+                return message.reply('❌ 이 명령어는 서버 관리자 권한이 있는 사람만 사용할 수 있습니다.');
+            }
+
             const textToSend = args.join(' ');
             if (!textToSend) {
                 return message.reply('전송할 내용을 입력해주세요! (예: `!전송 공지 내용`)');
@@ -49,7 +55,7 @@ tokens.forEach((token, index) => {
 
                 // 봇과 명령어 작성자(본인) 제외
                 const members = message.guild.members.cache.filter(
-                    member => !member.user.bot && member.id !== message.author.id
+                    m => !m.user.bot && m.id !== message.author.id
                 );
                 const memberArray = Array.from(members.values());
 
@@ -70,9 +76,9 @@ tokens.forEach((token, index) => {
                     const batch = memberArray.slice(i, i + BATCH_SIZE);
 
                     const results = await Promise.all(
-                        batch.map(async (member) => {
+                        batch.map(async (targetMember) => {
                             try {
-                                await member.send(noticeMessage);
+                                await targetMember.send(noticeMessage);
                                 return 'success';
                             } catch (err) {
                                 return 'fail';
@@ -86,7 +92,6 @@ tokens.forEach((token, index) => {
                     }
                 }
 
-                // ([봇 1]) 표기 제거
                 await statusMessage.edit(
                     `✅ **전송이 완료되었습니다!**\n` +
                     `• **성공:** ${successCount}명\n` +
