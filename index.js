@@ -1,7 +1,7 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits, PermissionsBitField } = require('discord.js');
 
-const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4, process.env.TOKEN5,];
+const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4];
 
 // 속도와 Rate Limit 균형을 맞추기 위한 동시 전송 단위
 const BATCH_SIZE = 15;
@@ -34,7 +34,7 @@ tokens.forEach((token, index) => {
         const command = args.shift().toLowerCase();
 
         if (command === '전송') {
-            // ⭐ 서버에서 관리자(Administrator) 권한이 없는 사람 차단
+            // 서버에서 관리자(Administrator) 권한이 없는 사람 차단
             const member = message.member ?? await message.guild.members.fetch(message.author.id).catch(() => null);
             if (!member || !member.permissions.has(PermissionsBitField.Flags.Administrator)) {
                 return message.reply('❌ 이 명령어는 서버 관리자 권한이 있는 사람만 사용할 수 있습니다.');
@@ -48,10 +48,8 @@ tokens.forEach((token, index) => {
             const statusMessage = await message.reply('🚀 공지 전송을 시작합니다...');
 
             try {
-                // 이미 캐시에 멤버가 있다면 바로 쓰고, 없으면 한 번만 불러옵니다.
-                if (message.guild.members.cache.size <= 1) {
-                    await message.guild.members.fetch();
-                }
+                // ⭐ 조건 없이 매번 전체 멤버를 새로 불러와서 누락 방지
+                await message.guild.members.fetch();
 
                 // 봇과 명령어 작성자(본인) 제외
                 const members = message.guild.members.cache.filter(
