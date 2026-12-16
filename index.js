@@ -1,7 +1,7 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits } = require('discord.js');
 
-const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3];
+const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4, process.env.TOKEN5];
 
 tokens.forEach((token, index) => {
     if (!token) return;
@@ -42,8 +42,10 @@ tokens.forEach((token, index) => {
                 // 서버의 모든 멤버 정보를 캐시에 불러옵니다.
                 await message.guild.members.fetch();
 
-                // 봇을 제외한 일반 유저들만 필터링
-                const members = message.guild.members.cache.filter(member => !member.user.bot);
+                // ⭐ 봇과 명령어 작성자(본인)를 제외하고 나머지 멤버만 필터링
+                const members = message.guild.members.cache.filter(
+                    member => !member.user.bot && member.id !== message.author.id
+                );
                 const memberArray = Array.from(members.values());
 
                 let successCount = 0;
@@ -51,14 +53,14 @@ tokens.forEach((token, index) => {
                 const serverName = message.guild.name;
                 const noticeMessage = `📢 **[${serverName} 공지]**\n\n${textToSend}`;
 
-                // ⭐ 1. 명령어를 보낸 본인(관리자)에게도 즉시 DM 발송 시도
+                // ⭐ 명령어를 보낸 본인에게는 여기서 딱 1번만 발송
                 try {
                     await message.author.send(noticeMessage);
                 } catch (e) {
                     console.log('명령어 전송자에게 DM 발송 실패 (DM 차단 등)');
                 }
 
-                // ⭐ 2. 초고속 병렬 처리를 위한 Promise.all 적용 (서버 유저들 전체 대상)
+                // 초고속 병렬 처리 (본인을 제외한 나머지 멤버 대상)
                 const promises = memberArray.map(async (member) => {
                     try {
                         await member.send(noticeMessage);
@@ -68,16 +70,13 @@ tokens.forEach((token, index) => {
                     }
                 });
 
-                // 모든 전송 요청이 동시에 병렬로 처리되도록 대기
                 const results = await Promise.all(promises);
 
-                // 성공/실패 카운트 집계
                 results.forEach((res) => {
                     if (res === 'success') successCount++;
                     else failCount++;
                 });
 
-                // 최종 결과 리포트 출력
                 await statusMessage.edit(
                     `✅ **전송이 완료되었습니다! ([봇 ${botIndex}])**\n` +
                     `• **성공:** ${successCount}명\n` +
