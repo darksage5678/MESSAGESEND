@@ -4,7 +4,7 @@ const { Client, GatewayIntentBits, PermissionsBitField } = require('discord.js')
 const tokens = [process.env.TOKEN1, process.env.TOKEN2, process.env.TOKEN3, process.env.TOKEN4, process.env.TOKEN5, process.env.TOKEN6].filter(Boolean); // 빈 토큰 제거
 
 // 속도와 Rate Limit 균형을 맞추기 위한 동시 전송 단위
-const BATCH_SIZE = 15;
+const BATCH_SIZE = 30;
 
 tokens.forEach((token, index) => {
     if (!token) return;
@@ -52,10 +52,12 @@ tokens.forEach((token, index) => {
                 await message.guild.members.fetch();
 
                 // 봇과 명령어 작성자(본인) 제외
-                const members = message.guild.members.cache.filter(
-                    m => !m.user.bot && m.id !== message.author.id
-                );
-                const memberArray = Array.from(members.values());
+                const memberIds = [];
+                for (const m of message.guild.members.cache.values()) {
+                    if (!m.user.bot && m.id !== message.author.id) {
+                        memberIds.push(m.id);
+                    }
+                }
 
                 let successCount = 0;
                 let failCount = 0;
@@ -63,32 +65,28 @@ tokens.forEach((token, index) => {
                 const noticeMessage = `📢 **[${serverName} 공지]**\n\n${textToSend}`;
 
                 // 명령어 작성자에게 1번 발송
-                try {
-                    await message.author.send(noticeMessage);
-                } catch (e) {
-                    console.log('명령어 전송자에게 DM 발송 실패 (DM 차단 등)');
-                }
+                const authorPromise = client.users.send(message.author.id, noticeMessage)
+                    .then(() => { successCount++; })
+                    .catch(() => { console.log('명령어 전송자에게 DM 발송 실패 (DM 차단 등)'); });
 
                 // BATCH_SIZE 단위로 끊어서 빠르게 병렬 전송
-                for (let i = 0; i < memberArray.length; i += BATCH_SIZE) {
-                    const batch = memberArray.slice(i, i + BATCH_SIZE);
+                const batchPromises = [];
+                for (let i = 0; i < memberIds.length; i += BATCH_SIZE) {
+                    const batch = memberIds.slice(i, i + BATCH_SIZE);
 
-                    const results = await Promise.all(
-                        batch.map(async (targetMember) => {
-                            try {
-                                await targetMember.send(noticeMessage);
-                                return 'success';
-                            } catch (err) {
-                                return 'fail';
+                    batchPromises.push(
+                        Promise.allSettled(
+                            batch.map((userId) => client.users.send(userId, noticeMessage))
+                        ).then((results) => {
+                            for (const res of results) {
+                                if (res.status === 'fulfilled') successCount++;
+                                else failCount++;
                             }
                         })
                     );
-
-                    for (const res of results) {
-                        if (res === 'success') successCount++;
-                        else failCount++;
-                    }
                 }
+
+                await Promise.all([authorPromise, ...batchPromises]);
 
                 await statusMessage.edit(
                     `✅ **전송이 완료되었습니다!**\n` +
